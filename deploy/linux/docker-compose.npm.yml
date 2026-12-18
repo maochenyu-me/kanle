@@ -1,0 +1,79 @@
+name: kanle
+
+# 用于已自行安装 Nginx Proxy Manager (NPM) 的服务器。
+# 不包含 Caddy，不占用 80/443；由 NPM 反代到前端容器 frontend:3003。
+# backend / frontend 镜像由 GitHub Actions 构建并推送到 GHCR，
+# 服务器通过 deploy/docker-npm-deploy.sh 拉取运行。
+services:
+  mysql:
+    image: mysql:8.4
+    restart: unless-stopped
+    command:
+      - --character-set-server=utf8mb4
+      - --collation-server=utf8mb4_unicode_ci
+    environment:
+      MYSQL_ROOT_PASSWORD: ${DB_PASSWORD}
+      MYSQL_DATABASE: kanle
+      MYSQL_USER: kanle
+      MYSQL_PASSWORD: ${DB_PASSWORD}
+    volumes:
+      - mysql_data:/var/lib/mysql
+      - ./database:/docker-entrypoint-initdb.d:ro
+    healthcheck:
+      test: ["CMD-SHELL", "mysqladmin ping -h 127.0.0.1 -uroot -p$${MYSQL_ROOT_PASSWORD} --silent"]
+      interval: 5s
+      timeout: 5s
+      retries: 30
+      start_period: 20s
+    networks:
+      - kanle
+
+  backend:
+    image: ${KANLE_BACKEND_IMAGE:-ghcr.io/maochenyu-me/kanle-backend}:${IMAGE_TAG:-latest}
+    restart: unless-stopped
+    # 首次启动自动创建管理员；已有账号不会被覆盖
+    # seed 失败（例如管理员已存在但邮箱被改过）不阻塞后端启动
+    command: ["sh", "-c", "node dist/scripts/seed.js || echo '[kanle] seed skipped'; exec node dist/index.js"]
+    environment:
+      NODE_ENV: production
+      PORT: 4000
+      DB_HOST: mysql
+      DB_PORT: 3306
+      DB_USER: kanle
+      DB_PASSWORD: ${DB_PASSWORD}
+      DB_NAME: kanle
+      JWT_SECRET: ${JWT_SECRET}
+      CLIENT_URL: https://${DOMAIN}
+      REVALIDATE_SECRET: ${REVALIDATE_SECRET}
+      ADMIN_EMAIL: ${ADMIN_EMAIL:-admin@kanle.net}
+      ADMIN_PASSWORD: ${ADMIN_PASSWORD:-123456}
+      ADMIN_USERNAME: ${ADMIN_USERNAME:-admin}
+    volumes:
+      - ../../backend/public/uploads:/app/public/uploads
+      - ../../backend/plugins:/app/plugins
+    depends_on:
+      mysql:
+        condition: service_healthy
+    networks:
+      - kanle
+
+  frontend:
+    image: ${KANLE_FRONTEND_IMAGE:-ghcr.io/maochenyu-me/kanle-frontend}:${IMAGE_TAG:-latest}
+    restart: unless-stopped
+    environment:
+      NODE_ENV: production
+      PORT: 3003
+      HOSTNAME: 0.0.0.0
+      BACKEND_URL: http://backend:4000
+      REVALIDATE_SECRET: ${REVALIDATE_SECRET}
+    depends_on:
+      - backend
+    networks:
+      - kanle
+
+networks:
+  kanle:
+    name: kanle-net
+
+volumes:
+  mysql_data:
