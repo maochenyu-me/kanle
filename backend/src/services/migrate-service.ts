@@ -1,11 +1,22 @@
 /**
- * 本地文件迁移到又拍云服务
- * 扫描本地 uploads 目录，上传到又拍云，并更新数据库中所有引用了本地 URL 的记录。
+ * 本地文件迁移到云存储服务（又拍云 / S3 兼容对象存储）
+ * 扫描本地 uploads 目录，上传到目标云存储，并更新数据库中所有引用了本地 URL 的记录。
  */
 import path from "path";
 import fs from "fs";
 import { Media, Post, Comment, FriendLink, User, SiteSetting } from "../models";
 import { isUpyunReady, uploadToUpyun, getUpyunConfig } from "./upyun-service";
+import { isS3Ready, uploadToS3, getS3Config } from "./s3-service";
+
+type MigrationStorageType = "upyun" | "s3";
+
+interface MigrationTarget {
+  label: string;
+  storageType: MigrationStorageType;
+  isReady: () => Promise<boolean>;
+  getTargetConfig: () => Promise<{ domain: string; path: string }>;
+  upload: (buffer: Buffer, relPath: string, mimeType: string) => Promise<string>;
+}
 
 interface MigrationResult {
   totalFiles: number;
@@ -118,9 +129,9 @@ function guessMimeType(filePath: string): string {
 }
 
 /**
- * 执行本地文件到又拍云的迁移
+ * 执行本地文件到指定云存储（又拍云 / S3）的迁移
  */
-export async function migrateLocalToUpyun(): Promise<MigrationResult> {
+async function migrateLocalToTarget(target: MigrationTarget): Promise<MigrationResult> {
   const result: MigrationResult = {
     totalFiles: 0,
     uploaded: 0,
@@ -130,14 +141,14 @@ export async function migrateLocalToUpyun(): Promise<MigrationResult> {
     errors: [],
   };
 
-  // 1. 检查又拍云是否就绪
-  const ready = await isUpyunReady();
+  // 1. 检查目标云存储是否就绪
+  const ready = await target.isReady();
   if (!ready) {
-    result.errors.push("又拍云未启用或配置不完整");
+    result.errors.push(`${target.label}未启用或配置不完整`);
     return result;
   }
 
-  const cfg = await getUpyunConfig();
+  const cfg = await target.getTargetConfig();
 
   // 2. 获取站点域名（用于构建绝对 URL 的搜索串）
   const setting = await SiteSetting.findByPk(1);
@@ -161,11 +172,11 @@ export async function migrateLocalToUpyun(): Promise<MigrationResult> {
   // 跳过已迁移到又拍云的文件（根据 media 表判断）
   const replacements: Array<[string, string]> = [];
   const allMedia = await Media.findAll();
-  const upyunUrlsByFilename = new Set<string>();
+  const existingUrlsByFilename = new Set<string>();
   for (const m of allMedia) {
-    if (m.storageType === "upyun" && m.url) {
+    if (m.storageType === target.storageType && m.url) {
       const parts = m.url.split("/");
-      upyunUrlsByFilename.add(parts[parts.length - 1]);
+      existingUrlsByFilename.add(parts[parts.length - 1]);
     }
   }
 
@@ -173,8 +184,8 @@ export async function migrateLocalToUpyun(): Promise<MigrationResult> {
     const { relPath, fullPath } = file;
     const filename = path.basename(relPath);
 
-    // 如果该文件已在又拍云（media 表中有同名的 upyun 记录），跳过上传
-    if (upyunUrlsByFilename.has(filename)) {
+    // 如果该文件已在目标云存储（media 表中有同名的对应记录），跳过上传
+    if (existingUrlsByFilename.has(filename)) {
       result.skipped++;
       continue;
     }
@@ -182,7 +193,7 @@ export async function migrateLocalToUpyun(): Promise<MigrationResult> {
     try {
       const buffer = fs.readFileSync(fullPath);
       const mimeType = guessMimeType(fullPath);
-      const cdnUrl = await uploadToUpyun(buffer, relPath, mimeType);
+      const cdnUrl = await target.upload(buffer, relPath, mimeType);
 
       // 构建搜索串：相对路径 + 绝对路径（https 和 http）
       const relUrl = `/uploads/${relPath}`;
@@ -210,7 +221,7 @@ export async function migrateLocalToUpyun(): Promise<MigrationResult> {
     const newUrl = replaceInString(media.url, replacements);
     if (newUrl !== media.url) {
       media.url = newUrl;
-      media.storageType = "upyun";
+      media.storageType = target.storageType;
       changed = true;
     }
     if (media.livePhotoVideo) {
@@ -227,9 +238,9 @@ export async function migrateLocalToUpyun(): Promise<MigrationResult> {
         changed = true;
       }
     }
-    // 如果 URL 已是又拍云但 storage_type 还是 local，也更新
+    // 如果 URL 已是目标云存储但 storage_type 还是 local，也更新
     if (!changed && media.url.includes(cfg.domain) && media.storageType === "local") {
-      media.storageType = "upyun";
+      media.storageType = target.storageType;
       changed = true;
     }
     if (changed) {
@@ -390,4 +401,32 @@ export async function migrateLocalToUpyun(): Promise<MigrationResult> {
   }
 
   return result;
+}
+
+/** 迁移本地文件到又拍云 */
+export async function migrateLocalToUpyun(): Promise<MigrationResult> {
+  return migrateLocalToTarget({
+    label: "又拍云",
+    storageType: "upyun",
+    isReady: isUpyunReady,
+    getTargetConfig: async () => {
+      const cfg = await getUpyunConfig();
+      return { domain: cfg.domain, path: cfg.path };
+    },
+    upload: (buffer, relPath, mimeType) => uploadToUpyun(buffer, relPath, mimeType),
+  });
+}
+
+/** 迁移本地文件到 S3 兼容存储 */
+export async function migrateLocalToS3(): Promise<MigrationResult> {
+  return migrateLocalToTarget({
+    label: "S3",
+    storageType: "s3",
+    isReady: isS3Ready,
+    getTargetConfig: async () => {
+      const cfg = await getS3Config();
+      return { domain: cfg.domain, path: cfg.path };
+    },
+    upload: (buffer, relPath, mimeType) => uploadToS3(buffer, relPath, mimeType),
+  });
 }

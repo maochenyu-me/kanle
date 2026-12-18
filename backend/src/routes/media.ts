@@ -1,7 +1,7 @@
 /**
  * 媒体库路由
  * 提供媒体文件的列表、上传、删除功能。
- * 上传时根据又拍云配置自动选择存储方式（又拍云 / 本地）。
+ * 上传时自动选择存储方式（S3 > 又拍云 > 本地）。
  * 所有上传的文件都会记录到 Media 表中，形成 WordPress 风格的媒体库。
  */
 import { Router, Request, Response } from "express";
@@ -19,6 +19,14 @@ import {
   extractRemotePath,
   getUpyunConfig,
 } from "../services/upyun-service";
+import {
+  isS3Ready,
+  uploadToS3,
+  deleteFromS3,
+  extractS3RemotePath,
+  getS3Config,
+} from "../services/s3-service";
+import type { StorageType } from "../models/Media";
 
 const router = Router();
 
@@ -177,12 +185,18 @@ router.post(
     const originalName = file.originalname;
 
     let url: string;
-    let storageType: "upyun" | "local";
+    let storageType: StorageType;
 
     try {
-      const upyunReady = await isUpyunReady();
+      const s3Ready = await isS3Ready();
+      const upyunReady = s3Ready ? false : await isUpyunReady();
 
-      if (upyunReady) {
+      if (s3Ready) {
+        // 上传到 S3（remotePath 不含前缀，由 s3-service 拼接 path）
+        const remotePath = buildRemotePath("", originalName);
+        url = await uploadToS3(file.buffer, remotePath, mimeType);
+        storageType = "s3";
+      } else if (upyunReady) {
         // 上传到又拍云
         const cfg = await getUpyunConfig();
         const remotePath = buildRemotePath(cfg.path, originalName);
@@ -240,7 +254,7 @@ router.delete(
       return;
     }
 
-    // 删除远端文件
+    // 删除远端/本地文件
     if (media.storageType === "upyun") {
       try {
         const cfg = await getUpyunConfig();
@@ -251,6 +265,17 @@ router.delete(
       } catch {
         // 远端删除失败不阻塞，仅记录
         console.log(`[media] 又拍云文件删除失败: ${media.url}`);
+      }
+    } else if (media.storageType === "s3") {
+      try {
+        const cfg = await getS3Config();
+        const remotePath = extractS3RemotePath(media.url, cfg.domain, cfg.path);
+        if (remotePath) {
+          await deleteFromS3(remotePath);
+        }
+      } catch {
+        // 远端删除失败不阻塞，仅记录
+        console.log(`[media] S3 文件删除失败: ${media.url}`);
       }
     } else if (media.storageType === "local") {
       // 删除本地文件
@@ -411,10 +436,17 @@ router.post(
         }
       }
 
-      // 3. 扫描数据库引用的又拍云 URL
-      const cfg = await getUpyunConfig();
-      const cloudDomain = cfg.domain;
-      if (cloudDomain) {
+      // 3. 扫描数据库引用的云存储 URL（又拍云 / S3）
+      const cloudTargets: Array<{ domain: string; storageType: StorageType }> = [];
+      const upyunCfg = await getUpyunConfig();
+      if (upyunCfg.domain) {
+        cloudTargets.push({ domain: upyunCfg.domain, storageType: "upyun" });
+      }
+      const s3Cfg = await getS3Config();
+      if (s3Cfg.domain) {
+        cloudTargets.push({ domain: s3Cfg.domain, storageType: "s3" });
+      }
+      if (cloudTargets.length > 0) {
         const cloudUrls = new Set<string>();
 
         // 收集所有可能引用又拍云文件的 URL
@@ -476,11 +508,12 @@ router.post(
           if (s.fontUrl) cloudUrls.add(s.fontUrl);
         }
 
-        // 筛选出又拍云域名的 URL，排除本地 /uploads/ 和外部 URL
+        // 筛选出云存储域名的 URL，排除本地 /uploads/ 和外部 URL
         for (const url of cloudUrls) {
           if (!url || typeof url !== "string") continue;
           if (isLocalUploadUrl(url)) continue; // 本地文件已在上面扫描
-          if (!url.startsWith(cloudDomain)) continue; // 非又拍云域名跳过
+          const target = cloudTargets.find((t) => url.startsWith(t.domain));
+          if (!target) continue; // 非云存储域名跳过
           try {
             const existing = await Media.findOne({ where: { url }, attributes: ["id"] });
             if (existing) {
@@ -492,9 +525,9 @@ router.post(
             await Media.create({
               filename,
               url,
-              storageType: "upyun",
+              storageType: target.storageType,
               mimeType,
-              size: 0, // 又拍云文件无法直接获取大小
+              size: 0, // 云存储文件无法直接获取大小
               uploaderId: admin.id,
               livePhotoVideo: null,
               livePhotoImage: null,
@@ -543,7 +576,7 @@ router.post(
       }
 
       res.json({
-        message: `导入完成：本地新增 ${imported} 个，又拍云新增 ${cloudImported} 个，跳过 ${skipped} 个已存在，失败 ${failed} 个，实况图配对 ${pairsLinked} 对`,
+        message: `导入完成：本地新增 ${imported} 个，云存储新增 ${cloudImported} 个，跳过 ${skipped} 个已存在，失败 ${failed} 个，实况图配对 ${pairsLinked} 对`,
         stats: { imported, cloudImported, skipped, failed, pairsLinked, totalScanned: scanned.length },
       });
     } catch (err: any) {

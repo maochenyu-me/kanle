@@ -164,6 +164,21 @@ async function bootstrap() {
       console.error("Migration AI columns failed:", err);
     }
 
+    // Migration: S3 兼容对象存储配置（AWS S3 / Cloudflare R2 / MinIO 等）
+    try {
+      await ensureColumn("site_settings", "s3_enabled", "TINYINT(1) NOT NULL DEFAULT 0");
+      await ensureColumn("site_settings", "s3_endpoint", "VARCHAR(500) NOT NULL DEFAULT ''");
+      await ensureColumn("site_settings", "s3_region", "VARCHAR(100) NOT NULL DEFAULT 'us-east-1'");
+      await ensureColumn("site_settings", "s3_bucket", "VARCHAR(100) NOT NULL DEFAULT ''");
+      await ensureColumn("site_settings", "s3_access_key_id", "VARCHAR(255) NOT NULL DEFAULT ''");
+      await ensureColumn("site_settings", "s3_secret_access_key", "VARCHAR(255) NOT NULL DEFAULT ''");
+      await ensureColumn("site_settings", "s3_domain", "VARCHAR(500) NOT NULL DEFAULT ''");
+      await ensureColumn("site_settings", "s3_path", "VARCHAR(255) NOT NULL DEFAULT ''");
+      await ensureColumn("site_settings", "s3_force_path_style", "TINYINT(1) NOT NULL DEFAULT 0");
+    } catch (err) {
+      console.error("Migration S3 columns failed:", err);
+    }
+
     // Migration: ensure minimalMode column exists (sidebars: minimal balls vs legacy)
     try {
       const [minimalCols] = await sequelize.query(

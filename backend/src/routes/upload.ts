@@ -1,8 +1,8 @@
 /**
  * 上传路由
- * 图片/音频/视频上传，自动根据又拍云配置选择存储方式。
+ * 图片/音频/视频上传，自动选择存储方式（S3 > 又拍云 > 本地）。
  * 所有上传的文件都会记录到 Media 表（媒体库）。
- * 又拍云启用时返回 CDN 绝对 URL，未启用时返回本地相对路径。
+ * 云存储启用时返回完整访问 URL，未启用时返回本地相对路径。
  */
 import { Router } from "express";
 import path from "path";
@@ -11,12 +11,18 @@ import multer from "multer";
 import { v4 as uuidv4 } from "uuid";
 import { authenticate, requireAdmin, AuthRequest } from "../middleware/auth";
 import { Media, User } from "../models";
+import type { StorageType } from "../models/Media";
 import {
   isUpyunReady,
   uploadToUpyun,
   getUpyunConfig,
 } from "../services/upyun-service";
-import { migrateLocalToUpyun } from "../services/migrate-service";
+import {
+  isS3Ready,
+  uploadToS3,
+  testS3Connection,
+} from "../services/s3-service";
+import { migrateLocalToUpyun, migrateLocalToS3 } from "../services/migrate-service";
 import { extractMotionPhoto } from "../services/motion-photo";
 import { compressMediaBuffer } from "../services/media-compress";
 
@@ -142,20 +148,35 @@ function normalizeUploadFilename(name: string): string {
   return name;
 }
 
-/** 统一的文件存储处理：又拍云优先，本地回退 */
+/** 统一的文件存储处理：S3 优先，其次又拍云，失败回退本地 */
 async function storeFile(
   buffer: Buffer,
   originalName: string,
   mimeType: string,
   uploaderId: string
-): Promise<{ url: string; storageType: "upyun" | "local"; mediaId: string }> {
+): Promise<{ url: string; storageType: StorageType; mediaId: string }> {
   const safeOriginalName = normalizeUploadFilename(originalName);
   let url: string;
-  let storageType: "upyun" | "local";
+  let storageType: StorageType;
 
-  const upyunReady = await isUpyunReady();
+  const s3Ready = await isS3Ready();
+  const upyunReady = s3Ready ? false : await isUpyunReady();
 
-  if (upyunReady) {
+  if (s3Ready) {
+    try {
+      // 仅生成相对路径，前缀由 s3-service 统一拼接
+      const remotePath = buildRemotePath("", safeOriginalName);
+      url = await uploadToS3(buffer, remotePath, mimeType);
+      storageType = "s3";
+    } catch (err: any) {
+      // S3 上传失败，回退到本地
+      console.error(`[upload] S3 上传失败，回退本地: ${err.message}`);
+      const local = buildLocalPath(safeOriginalName);
+      fs.writeFileSync(local.fullPath, buffer);
+      url = local.url;
+      storageType = "local";
+    }
+  } else if (upyunReady) {
     try {
       const cfg = await getUpyunConfig();
       const remotePath = buildRemotePath(cfg.path, safeOriginalName);
@@ -369,6 +390,56 @@ router.post(
       res.status(400).json({
         success: false,
         message: err.message || "又拍云连接失败",
+      });
+    }
+  }
+);
+
+// POST /api/upload/test-s3 - test S3 connection (admin only)
+router.post(
+  "/test-s3",
+  authenticate,
+  requireAdmin,
+  async (_req: AuthRequest, res) => {
+    try {
+      const ready = await isS3Ready();
+      if (!ready) {
+        res.status(400).json({
+          success: false,
+          message:
+            "S3 未启用或配置不完整（需要启用 + Bucket + AccessKey + SecretKey + 访问域名）",
+        });
+        return;
+      }
+      const result = await testS3Connection();
+      res.json({
+        success: true,
+        message: "连接成功，测试文件已上传并清理",
+        url: result.url,
+        https: result.url.startsWith("https://"),
+      });
+    } catch (err: any) {
+      res.status(400).json({
+        success: false,
+        message: err.message || "S3 连接失败",
+      });
+    }
+  }
+);
+
+// POST /api/upload/migrate-to-s3 - 迁移本地文件到 S3（管理员）
+router.post(
+  "/migrate-to-s3",
+  authenticate,
+  requireAdmin,
+  async (_req: AuthRequest, res) => {
+    try {
+      const result = await migrateLocalToS3();
+      res.json({ success: true, result });
+    } catch (err: any) {
+      res.status(500).json({
+        success: false,
+        message: err.message || "迁移失败",
       });
     }
   }

@@ -39,6 +39,16 @@ interface SiteSettingAttributes {
   upyunPassword: string;
   upyunDomain: string;
   upyunPath: string;
+  /** S3 兼容对象存储配置 */
+  s3Enabled: boolean;
+  s3Endpoint: string;
+  s3Region: string;
+  s3Bucket: string;
+  s3AccessKeyId: string;
+  s3SecretAccessKey: string;
+  s3Domain: string;
+  s3Path: string;
+  s3ForcePathStyle: boolean;
   amapJsKey: string;
   amapSecurityJsCode: string;
   amapKey: string;
@@ -107,7 +117,7 @@ interface SiteSettingAttributes {
 
 interface SiteSettingCreationAttributes extends Optional<
   SiteSettingAttributes,
-  "id" | "siteName" | "description" | "keywords" | "domain" | "beian" | "faviconUrl" | "ogImage" | "musicUrl" | "musicId" | "musicSource" | "playlistId" | "backgroundImages" | "backgroundMode" | "backgroundFixed" | "backgroundRandom" | "darkModeEnabled" | "darkModeStartTime" | "darkModeEndTime" | "emailNotifyEnabled" | "notifyEmail" | "smtpHost" | "smtpPort" | "smtpSecure" | "smtpUser" | "smtpPass" | "smtpFrom" | "emailTemplate" | "upyunEnabled" | "upyunBucket" | "upyunOperator" | "upyunPassword" | "upyunDomain" | "upyunPath" | "amapJsKey" | "amapSecurityJsCode" | "amapKey" | "beianUrl" | "socialLinks" | "postCollapseLength" | "fontUrl" | "adOnArchives" | "commentAntiSpamEnabled" | "rssEnabled" | "rssIncludeMoments" | "minimalMode" | "doubanId" | "bannedWords" | "musicAutoplay" | "cdnProxyUrl" | "videoProxyMode" | "videoProxyUrl" | "backgroundVideoSources" | "analyticsCode" | "laAccessKey" | "laSecretKey" | "laMaskId" | "deepseekApiKey" | "aiProtocol" | "aiBaseUrl" | "aiModel" | "aiApiKey" | "aiImageProtocol" | "aiImageBaseUrl" | "aiImageApiKey" | "aiImageModel" | "aiImageSize" | "aiSummaryEnabled" | "aiSkills" | "seasonBackgrounds"
+  "id" | "siteName" | "description" | "keywords" | "domain" | "beian" | "faviconUrl" | "ogImage" | "musicUrl" | "musicId" | "musicSource" | "playlistId" | "backgroundImages" | "backgroundMode" | "backgroundFixed" | "backgroundRandom" | "darkModeEnabled" | "darkModeStartTime" | "darkModeEndTime" | "emailNotifyEnabled" | "notifyEmail" | "smtpHost" | "smtpPort" | "smtpSecure" | "smtpUser" | "smtpPass" | "smtpFrom" | "emailTemplate" | "upyunEnabled" | "upyunBucket" | "upyunOperator" | "upyunPassword" | "upyunDomain" | "upyunPath" | "s3Enabled" | "s3Endpoint" | "s3Region" | "s3Bucket" | "s3AccessKeyId" | "s3SecretAccessKey" | "s3Domain" | "s3Path" | "s3ForcePathStyle" | "amapJsKey" | "amapSecurityJsCode" | "amapKey" | "beianUrl" | "socialLinks" | "postCollapseLength" | "fontUrl" | "adOnArchives" | "commentAntiSpamEnabled" | "rssEnabled" | "rssIncludeMoments" | "minimalMode" | "doubanId" | "bannedWords" | "musicAutoplay" | "cdnProxyUrl" | "videoProxyMode" | "videoProxyUrl" | "backgroundVideoSources" | "analyticsCode" | "laAccessKey" | "laSecretKey" | "laMaskId" | "deepseekApiKey" | "aiProtocol" | "aiBaseUrl" | "aiModel" | "aiApiKey" | "aiImageProtocol" | "aiImageBaseUrl" | "aiImageApiKey" | "aiImageModel" | "aiImageSize" | "aiSummaryEnabled" | "aiSkills" | "seasonBackgrounds"
 > {}
 
 class SiteSetting
@@ -148,6 +158,15 @@ class SiteSetting
   declare upyunPassword: string;
   declare upyunDomain: string;
   declare upyunPath: string;
+  declare s3Enabled: boolean;
+  declare s3Endpoint: string;
+  declare s3Region: string;
+  declare s3Bucket: string;
+  declare s3AccessKeyId: string;
+  declare s3SecretAccessKey: string;
+  declare s3Domain: string;
+  declare s3Path: string;
+  declare s3ForcePathStyle: boolean;
   declare amapJsKey: string;
   declare amapSecurityJsCode: string;
   declare amapKey: string;
@@ -361,6 +380,51 @@ SiteSetting.init(
       type: DataTypes.STRING(255),
       allowNull: false,
       defaultValue: "",
+    },
+    s3Enabled: {
+      type: DataTypes.BOOLEAN,
+      allowNull: false,
+      defaultValue: false,
+    },
+    s3Endpoint: {
+      type: DataTypes.STRING(500),
+      allowNull: false,
+      defaultValue: "",
+    },
+    s3Region: {
+      type: DataTypes.STRING(100),
+      allowNull: false,
+      defaultValue: "us-east-1",
+    },
+    s3Bucket: {
+      type: DataTypes.STRING(100),
+      allowNull: false,
+      defaultValue: "",
+    },
+    s3AccessKeyId: {
+      type: DataTypes.STRING(255),
+      allowNull: false,
+      defaultValue: "",
+    },
+    s3SecretAccessKey: {
+      type: DataTypes.STRING(255),
+      allowNull: false,
+      defaultValue: "",
+    },
+    s3Domain: {
+      type: DataTypes.STRING(500),
+      allowNull: false,
+      defaultValue: "",
+    },
+    s3Path: {
+      type: DataTypes.STRING(255),
+      allowNull: false,
+      defaultValue: "",
+    },
+    s3ForcePathStyle: {
+      type: DataTypes.BOOLEAN,
+      allowNull: false,
+      defaultValue: false,
     },
     amapJsKey: {
       type: DataTypes.STRING(255),

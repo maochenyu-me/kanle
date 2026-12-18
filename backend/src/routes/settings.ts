@@ -131,6 +131,16 @@ router.put(
     body("upyunPassword").optional().trim().isLength({ max: 255 }),
     body("upyunDomain").optional().trim().isLength({ max: 255 }),
     body("upyunPath").optional().trim().isLength({ max: 255 }),
+    // S3 compatible storage config
+    body("s3Enabled").optional().isBoolean(),
+    body("s3Endpoint").optional().trim().isLength({ max: 500 }),
+    body("s3Region").optional().trim().isLength({ max: 100 }),
+    body("s3Bucket").optional().trim().isLength({ max: 100 }),
+    body("s3AccessKeyId").optional().trim().isLength({ max: 255 }),
+    body("s3SecretAccessKey").optional().trim().isLength({ max: 255 }),
+    body("s3Domain").optional().trim().isLength({ max: 500 }),
+    body("s3Path").optional().trim().isLength({ max: 255 }),
+    body("s3ForcePathStyle").optional().isBoolean(),
     // Amap config
     body("amapKey").optional().trim().isLength({ max: 255 }),
     body("amapJsKey").optional().trim().isLength({ max: 255 }),
@@ -208,6 +218,15 @@ router.put(
       upyunPassword: req.body.upyunPassword ?? setting.upyunPassword,
       upyunDomain: req.body.upyunDomain ?? setting.upyunDomain,
       upyunPath: req.body.upyunPath ?? setting.upyunPath,
+      s3Enabled: req.body.s3Enabled ?? setting.s3Enabled,
+      s3Endpoint: req.body.s3Endpoint ?? setting.s3Endpoint,
+      s3Region: req.body.s3Region ?? setting.s3Region,
+      s3Bucket: req.body.s3Bucket ?? setting.s3Bucket,
+      s3AccessKeyId: req.body.s3AccessKeyId ?? setting.s3AccessKeyId,
+      s3SecretAccessKey: req.body.s3SecretAccessKey ?? setting.s3SecretAccessKey,
+      s3Domain: req.body.s3Domain ?? setting.s3Domain,
+      s3Path: req.body.s3Path ?? setting.s3Path,
+      s3ForcePathStyle: req.body.s3ForcePathStyle ?? setting.s3ForcePathStyle,
       amapKey: req.body.amapKey ?? setting.amapKey,
       amapJsKey: req.body.amapJsKey ?? setting.amapJsKey,
       amapSecurityJsCode: req.body.amapSecurityJsCode ?? setting.amapSecurityJsCode,
@@ -284,6 +303,22 @@ router.get("/upyun-config", authenticate, requireAdmin, async (_req: AuthRequest
     upyunPassword: setting.upyunPassword,
     upyunDomain: setting.upyunDomain,
     upyunPath: setting.upyunPath,
+  });
+});
+
+// GET /api/settings/s3-config - S3 compatible storage config (admin only, includes secret)
+router.get("/s3-config", authenticate, requireAdmin, async (_req: AuthRequest, res: Response) => {
+  const setting = await ensureSetting();
+  res.json({
+    s3Enabled: setting.s3Enabled,
+    s3Endpoint: setting.s3Endpoint,
+    s3Region: setting.s3Region,
+    s3Bucket: setting.s3Bucket,
+    s3AccessKeyId: setting.s3AccessKeyId,
+    s3SecretAccessKey: setting.s3SecretAccessKey,
+    s3Domain: setting.s3Domain,
+    s3Path: setting.s3Path,
+    s3ForcePathStyle: setting.s3ForcePathStyle,
   });
 });
 
